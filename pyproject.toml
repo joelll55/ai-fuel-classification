@@ -17,6 +17,8 @@ dependencies = [
     "rioxarray",
     "scikit-learn",
     "pyyaml",
+    "requests-oauthlib"
+    "python-dotenv"
 ]
 
 [project.optional-dependencies]
