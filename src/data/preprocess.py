@@ -1,4 +1,5 @@
 import rasterio
+from pathlib import Path
 
 def get_main_profile(raster_path):
     """
@@ -22,3 +23,16 @@ def align_raster_to_main():
     """
     # Implementation for aligning raster to the main grid goes here
     pass
+
+def build_dataset(
+        sentinel_2_summer_path,
+):
+    """
+    Main function building the input feature stack (X) and stageb 1 ground-truth labels (y) for the model.
+
+    Returns:
+    None
+    """
+    # Implementation for building the dataset goes here
+    main_profile, main_bounds = get_main_profile(sentinel_2_summer_path)
+    # height, width = main_profile['height'], main_profile['width']
