@@ -1,7 +1,8 @@
 paths:
   ukceh: "data/raw/gblcm2023_10m.tif"
-  s2_out: "data/raw/sj91_s2_2023.tif"
-  s1_out: "data/raw/sj91_s1_2023.tif"
+  sentinel2: "data/raw/sj91_s2_2023.tif"
+  sentinel1: "data/raw/sj91_s1_2023.tif"
+  # lidar: ""
   labels_out: "data/processed/sj91_labels_5class.tif"
 
 data:

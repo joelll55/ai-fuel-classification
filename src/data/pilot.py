@@ -5,8 +5,8 @@ from src.utils import load_config
 def main():
     config = load_config("configs/pilot.yaml")
 
-    s2_path = config["paths"]["s2_out"]
-    s1_path = config["paths"]["s1_out"]
+    s2_path = config["paths"]["sentinel2"]
+    s1_path = config["paths"]["sentinel1"]
 
     bbox = config["data"]["tiles"]["SJ91"]
 
