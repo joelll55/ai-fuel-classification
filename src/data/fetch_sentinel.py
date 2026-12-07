@@ -93,7 +93,7 @@ def _run_request(request_payload: dict, save_path: str) -> None:
     save_path.parent.mkdir(parents=True, exist_ok=True)  # ensure the directory exists
     save_path.write_bytes(response.content)  # write the response content to the file
 
-    print(f"Successfully fetched Sentinel-2 imagery and saved to {save_path}")
+    print(f"Successfully fetched imagery and saved to {save_path}")
     
 
 def fetch_sentinel2_data(save_path, bbox, from_date, to_date, max_cloud_coverage=10):
