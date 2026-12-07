@@ -1,28 +1,15 @@
 from oauthlib.oauth2 import BackendApplicationClient
 from requests_oauthlib import OAuth2Session
-# from PIL import Image
-# import io
-# import numpy as np
-# import matplotlib.pyplot as plt
 import os
 from dotenv import load_dotenv
 
 load_dotenv()
 
-CLIENT_SECRET = os.getenv("CLIENT_SECRET")
-CLIENT_ID = os.getenv("CLIENT_ID")
+CLIENT_SECRET = os.getenv("S2_CLIENT_SECRET")
+CLIENT_ID = os.getenv("S2_CLIENT_ID")
 
-# from: https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/UserGuides/BeginnersGuide.html#python
-# set up credentials
-client = BackendApplicationClient(client_id=CLIENT_ID)
-oauth = OAuth2Session(client=client)
-
-# get an authentication token
-token = oauth.fetch_token(
-    token_url='https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token',
-    client_secret=CLIENT_SECRET,
-    include_client_id=True
-)
+if not CLIENT_ID or not CLIENT_SECRET:
+    raise ValueError("Missing S2_CLIENT_ID or S2_CLIENT_SECRET in environment.")
 
 
 evalscript_s2 = """
@@ -48,46 +35,68 @@ function evaluatePixel(sample) {
 }
 """
 
-request_payload = {
-    "input": {
-        "bounds": {
-            # Example 10km x 10km tile in British National Grid
-            "bbox": [410000, 380000, 420000, 390000],
-            "properties": {"crs": "http://www.opengis.net/def/crs/EPSG/0/27700"},
-        },
-        "data": [
-            {
-                "type": "sentinel-2-l2a",
-                "dataFilter": {
-                    "timeRange": {
-                        # placeholder dates for testing until I have researched optimal dates for summer imagery
-                        "from": "2025-07-01T00:00:00Z",
-                        "to": "2025-07-31T23:59:59Z",
+def fetch_sentinel_data(save_path, bbox, from_date, to_date, max_cloud_coverage=20):
+    """
+    Fetch Sentinel-2 imagery from Copernicus Data Space and save as GeoTIFF.
+
+    Parameters:
+    - save_path: str, path to save the GeoTIFF file
+    - bbox: list of float, bounding box [minX, minY, maxX, maxY] in EPSG:27700
+    - from_date: str, start date in ISO format (YYYY-MM-DD)
+    - to_date: str, end date in ISO format (YYYY-MM-DD)
+    - max_cloud_coverage: int, maximum cloud coverage percentage
+    """
+
+    # from: https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/UserGuides/BeginnersGuide.html#python
+    # set up credentials
+    client = BackendApplicationClient(client_id=CLIENT_ID)
+    oauth = OAuth2Session(client=client)
+
+    # get an authentication token
+    token = oauth.fetch_token(
+        token_url='https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token',
+        client_secret=CLIENT_SECRET,
+        include_client_id=True
+    )
+
+    request_payload = {
+        "input": {
+            "bounds": {
+                "bbox": bbox,
+                "properties": {"crs": "http://www.opengis.net/def/crs/EPSG/0/27700"},
+            },
+            "data": [
+                {
+                    "type": "sentinel-2-l2a",
+                    "dataFilter": {
+                        "timeRange": {
+                            "from": f"{from_date}T00:00:00Z",
+                            "to": f"{to_date}T23:59:59Z",
+                        },
+                        "mosaickingOrder": "leastCC",
+                        "maxCloudCoverage": max_cloud_coverage,
                     },
-                    "mosaickingOrder": "leastCC",
-                    "maxCloudCoverage": 20,
-                },
-            }
-        ],
-    },
-    "output": {
-        "width": 1000,   # 10,000m / 10m = 1000 px
-        "height": 1000,
-        "responses": [
-            {
-                "identifier": "default",
-                "format": {"type": "image/tiff"},
-            }
-        ],
-    },
-    "evalscript": evalscript_s2,
-}
+                }
+            ],
+        },
+        "output": {
+            "width": 1000,
+            "height": 1000,
+            "responses": [
+                {
+                    "identifier": "default",
+                    "format": {"type": "image/tiff"},
+                }
+            ],
+        },
+        "evalscript": evalscript_s2,
+    }
 
-# Send POST request and write the raw GeoTIFF bytes straight to disk
-response = oauth.post("https://sh.dataspace.copernicus.eu/api/v1/process", json=request_payload)
-response.raise_for_status()
+    # Send POST request and write the raw GeoTIFF bytes straight to disk
+    response = oauth.post("https://sh.dataspace.copernicus.eu/api/v1/process", json=request_payload)
+    response.raise_for_status() # ensure we raise an error for bad responses
+        
+    with open(save_path, "wb") as f:
+        f.write(response.content)
 
-print(response.ok)  # should print True if the request was successful
-
-with open("data/raw/s2_summer.tif", "wb") as f:
-    f.write(response.content)
+    print(f"Successfully fetched Sentinel-2 imagery and saved to {save_path}")
