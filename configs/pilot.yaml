@@ -1,5 +1,5 @@
 paths:
-  ukceh_gb: "data/raw/ukceh_lcm2023_gb.tif"
+  ukceh: "data/raw/gblcm2023_10m.tif"
   s2_out: "data/raw/sj91_s2_2023.tif"
   s1_out: "data/raw/sj91_s1_2023.tif"
   labels_out: "data/processed/sj91_labels_5class.tif"
@@ -13,7 +13,7 @@ data:
   patch_size: 64
   stride: 32
   val_split_fraction: 0.25
-  val_split_location: "bottom"
+  val_split_location: "top" # appear to be the most balanced option
 
 labels:
   class_names: ["Broadleaf", "Conifer", "Heather", "Grassland_Arable", "Other"]
