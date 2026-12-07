@@ -1,0 +1,52 @@
+paths:
+  ukceh_gb: "data/raw/ukceh_lcm2023_gb.tif"
+  s2_out: "data/raw/sj91_s2_2023.tif"
+  s1_out: "data/raw/sj91_s1_2023.tif"
+  labels_out: "data/processed/sj91_labels_5class.tif"
+
+data:
+  tiles:
+    SJ91: [390000, 310000, 400000, 320000]
+  dates:
+    from: "2023-05-01"
+    to: "2023-09-30"
+  patch_size: 64
+  stride: 32
+  val_split_fraction: 0.25
+  val_split_location: "bottom"
+
+labels:
+  class_names: ["Broadleaf", "Conifer", "Heather", "Grassland_Arable", "Other"]
+  default_class: 4
+  remap:
+    0: [1]
+    1: [2]
+    2: [9, 10]
+    3: [3, 4, 5, 6, 7]
+
+model:
+  architecture: "unet"
+  base_filters: 32
+  dropout: 0.1
+
+training:
+  seed: 42
+  batch_size: 16
+  epochs: 50
+  learning_rate: 0.001
+
+# Only the ablation differences live here
+runs:
+  s2_only:
+    modalities:
+      sentinel2: true
+      sentinel1: false
+      lidar: false
+    checkpoint_dir: "models/pilot_s2_only"
+
+  multimodal:
+    modalities:
+      sentinel2: true
+      sentinel1: true
+      lidar: true
+    checkpoint_dir: "models/pilot_multimodal"
