@@ -42,12 +42,12 @@ runs:
     modalities:
       sentinel2: true
       sentinel1: false
-      lidar: false
+      # lidar: false
     checkpoint_dir: "models/pilot_s2_only"
 
   multimodal:
     modalities:
       sentinel2: true
       sentinel1: true
-      lidar: true
+      # lidar: true
     checkpoint_dir: "models/pilot_multimodal"
