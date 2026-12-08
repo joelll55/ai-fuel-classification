@@ -9,6 +9,7 @@ __pycache__/
 # Geospatial Data, Model Weights & Logs
 data/raw/*
 data/processed/*
+data/shapefile/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 *.tif
