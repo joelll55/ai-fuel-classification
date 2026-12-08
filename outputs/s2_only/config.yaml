@@ -2,7 +2,8 @@ paths:
   ukceh: "data/raw/gblcm2023_10m.tif"
   sentinel2: "data/raw/sj91_s2_2023.tif"
   sentinel1: "data/raw/sj91_s1_2023.tif"
-  # lidar: ""
+  lidar: "data/processed/sj91_lidar.tif"
+  lidar_raw_dir: "data/raw/lidar"
   labels_out: "data/processed/sj91_labels_5class.tif"
 
 data:
@@ -40,12 +41,12 @@ runs:
     modalities:
       sentinel2: true
       sentinel1: false
-      # lidar: false
+      lidar: false
     checkpoint_dir: "models/pilot_s2_only"
 
   multimodal:
     modalities:
       sentinel2: true
       sentinel1: true
-      # lidar: true
+      lidar: true
     checkpoint_dir: "models/pilot_multimodal"

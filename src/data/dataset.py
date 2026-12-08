@@ -176,8 +176,11 @@ def build_dataloaders(config: dict, run_name: str) -> tuple[DataLoader, DataLoad
     """
     # load active modalities for the current run
     modalities = config["runs"][run_name]["modalities"]
+    active_modalities = [m for m, enabled in modalities.items() if enabled]
+    print(f"Active modalities: {active_modalities}")
+
     # load and stack raster data for the specified modalities
-    image = load_and_stack_rasters(config, modalities)
+    image = load_and_stack_rasters(config, active_modalities)
 
     label_path = Path(config["paths"]["labels_out"])
     with rasterio.open(label_path) as src:
