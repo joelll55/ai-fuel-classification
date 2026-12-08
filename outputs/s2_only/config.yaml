@@ -33,7 +33,7 @@ model:
 training:
   seed: 42
   batch_size: 16
-  epochs: 50
+  epochs: 100
   learning_rate: 0.001
 
 runs:
@@ -42,11 +42,11 @@ runs:
       sentinel2: true
       sentinel1: false
       lidar: false
-    checkpoint_dir: "models/pilot_s2_only"
+    checkpoint_dir: "outputs/s2_only"
 
   multimodal:
     modalities:
       sentinel2: true
       sentinel1: true
       lidar: true
-    checkpoint_dir: "models/pilot_multimodal"
+    checkpoint_dir: "outputs/multimodal"

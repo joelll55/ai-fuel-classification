@@ -1,4 +1,5 @@
 from src.data.dataset import build_dataloaders
+from src.losses import CombinedCEDiceLoss
 from src.models.unet import UNet
 from src.utils import load_config
 
@@ -33,6 +34,12 @@ def compute_class_weights(train_mask: np.ndarray, num_classes: int) -> torch.Ten
     counts = np.maximum(class_counts, 1.0)
     # calculate weight vector
     weights = counts.sum() / (num_classes * counts)
+
+    # UPDATE
+    # This was doing a good job at dampening the effect of there being too much Grassland
+    # however, it also had the side effect of taking the safe option on edges and tanking precision score
+    # this aims to dampen the effect of the weighting to reduce this effect
+    weights = np.sqrt(weights)
 
     return torch.tensor(weights, dtype=torch.float32)
 
@@ -147,7 +154,10 @@ def main() -> None:
     ).to(device)
 
     class_weights = compute_class_weights(metadata["train_mask"], num_classes).to(device)
-    criterion = nn.CrossEntropyLoss(weight=class_weights)
+    # UPDATE
+    # New loss
+    criterion = CombinedCEDiceLoss(weight=class_weights, ce_weight=0.5, dice_weight=0.5)
+    # criterion = nn.CrossEntropyLoss(weight=class_weights)
 
     epochs = train_config.get("epochs", 40)
     lr = train_config.get("learning_rate", 0.001)
