@@ -18,19 +18,33 @@ def set_seed(seed: int) -> None:
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
 
+def compute_class_weights(train_mask: np.ndarray, num_classes: int) -> torch.Tensor:
+    """
+    Give each category a weight proportionally inverse to how much the category appears in the training dataset.
+    i.e. Grassland is 60% of the training data so is is given a lower weight than other less prevalent classes.
+    """
+    # count coverage of classes in training mask
+    class_counts = np.bincount(train_mask.ravel(), minlength=num_classes).astype(np.float64)
+    # though unlikely, clamp all classes that don't show up to 1 to avoid division by 0 errors
+    counts = np.maximum(class_counts, 1.0)
+    # calculate weight vector
+    weights = counts.sum() / (num_classes * counts)
+
+    return torch.tensor(weights, dtype=torch.float32)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train U-Net for UK fuel-type segmentation.")
     parser.add_argument("--config", type=str, default="configs/pilot.yaml") # argument to specify which config to load
     parser.add_argument("--run", type=str, default="s2_only") # argument to specify which model to run in the config
-    args = parser.parse_args
+    args = parser.parse_args()
 
-    # load config
     config = load_config(args.config)
     train_config = config["training"]
-    model_config = config["model", {}]
+    model_config = config.get("model", {})
 
-    # set the seed in pytorch
     set_seed(train_config.get("seed", 42))
+
     # configure pytorch to use GPU if available (CUDA only for now)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -45,6 +59,9 @@ def main() -> None:
         base_filters=model_config.get("base_filters", 32),
         dropout=model_config.get("dropout", 0.1)
     ).to(device)
+
+    class_weights = compute_class_weights(metadata["train_mask"], num_classes).to(device)
+    criterion = nn.CrossEntropyLoss(weight=class_weights)
 
 
 if __name__ == "__main__":
