@@ -9,7 +9,9 @@ import numpy as np
 import argparse
 from pathlib import Path
 import shutil
+import json
 
+CLASS_NAMES = ["Broadleaf", "Conifer", "Heather", "Grassland_Arable", "Other"]
 
 def set_seed(seed: int) -> None:
     """
@@ -34,6 +36,88 @@ def compute_class_weights(train_mask: np.ndarray, num_classes: int) -> torch.Ten
 
     return torch.tensor(weights, dtype=torch.float32)
 
+def update_confusion_matrix(
+    cm: np.ndarray,
+    preds: torch.Tensor,
+    targets: torch.Tensor,
+    num_classes: int
+) -> np.ndarray:
+    p = preds.view(-1).cpu().numpy()
+    t = targets.view(-1).cpu().numpy()
+
+    valid = (t >= 0) & (t < num_classes)
+    idx = t[valid] * num_classes + p[valid]
+    cm += np.bincount(idx, minlength=num_classes * num_classes).reshape(num_classes, num_classes)
+    return cm
+
+def compute_metrics(cm: np.ndarray) -> dict:
+    tp = np.diag(cm).astype(np.float64)
+    fp = cm.sum(axis=0) - tp
+    fn = cm.sum(axis=1) - tp
+
+    iou = tp / np.maximum(tp + fp + fn, 1e-8)
+    f1 = (2 * tp) / np.maximum(2 * tp + fp + fn, 1e-8)
+    acc = tp.sum() / np.maximum(cm.sum(), 1e-8)
+
+    return {
+        "accuracy": float(acc),
+        "macro_f1": float(np.mean(f1)),
+        "mean_iou": float(np.mean(iou)),
+        "per_class_f1": {CLASS_NAMES[i]: float(f1[i]) for i in range(len(CLASS_NAMES))},
+        "per_class_iou": {CLASS_NAMES[i]: float(iou[i]) for i in range(len(CLASS_NAMES))},
+    }
+
+def train_one_epoch(
+    model: nn.Module,
+    loader: torch.utils.data.DataLoader,
+    criterion: nn.Module,
+    device: torch.device,
+    optimiser: torch.optim.Optimizer
+) -> float:
+    model.train() # set to training mode
+    running_loss = 0.0
+
+    for imgs, masks in loader:
+        # send data and labels to same device as model
+        imgs = imgs.to(device, non_blocking=True)
+        masks = masks.to(device, non_blocking=True)
+
+        optimiser.zero_grad()
+        logits = model(imgs)
+        loss = criterion(logits, masks)
+        loss.backward()
+        optimiser.step()
+
+        running_loss += loss.item() * imgs.size(0)
+
+    return running_loss / len(loader.dataset)
+
+@torch.no_grad
+def evaluate(
+    model: nn.Module,
+    loader: torch.utils.data.DataLoader,
+    criterion: nn.Module,
+    device: torch.device,
+    num_classes: int
+) -> tuple[float, dict]:
+    model.eval() # set to eval mode
+    running_loss = 0.0
+    cm = np.zeros((num_classes, num_classes), dtype=np.int64)
+
+    for imgs, masks in loader:
+        # send data and labels to same device as model
+        imgs = imgs.to(device, non_blocking=True)
+        masks = masks.to(device, non_blocking=True)
+
+        logits = model(imgs)
+        loss = criterion(logits, masks)
+        running_loss += loss.item() * imgs.size(0)
+
+        preds = logits.argmax(dim=1)
+        cm = update_confusion_matrix(cm, preds, masks, num_classes)
+
+    val_loss = running_loss / len(loader.dataset)
+    return val_loss, compute_metrics(cm)
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train U-Net for UK fuel-type segmentation.")
@@ -72,13 +156,59 @@ def main() -> None:
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimiser, T_max=epochs)
 
     out_path = Path("outputs") / args.run
-    out_path.mkdir(parents=True, exits_ok=True)
-    shutil.copy2(args.config, out_path / config.yaml)
+    out_path.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(args.config, out_path / "config.yaml")
 
     print(f"Device: {device} | Run: {args.run} | In channels: {metadata['in_channels']}")
     print(f"Class weights: {[round(w, 2) for w in class_weights.tolist()]}\n")
 
+    best_f1 = -1.0 # tracks f1 score which is a more reliable way to track performance than pure accuracy alone
     history = []
+
+    for epoch in range(1, epochs + 1):
+        train_loss = train_one_epoch(model, train_loader, criterion, device, optimiser)
+        val_loss, metrics = evaluate(model, val_loader, criterion, device, num_classes)
+        scheduler.step()
+
+        history.append({
+            "epoch": epoch,
+            "train_loss": train_loss,
+            "val_loss": val_loss,
+            **metrics
+        })
+
+        marker = ""
+        if metrics["macro_f1"] > best_f1:
+            best_f1 = metrics["macro_f1"]
+            marker = " *"
+            torch.save(
+                {
+                    "epoch": epoch,
+                    "in_channels": metadata["in_channels"],
+                    "num_classes": num_classes,
+                    "base_filters": model_config.get("base_filters", 32),
+                    "model_state_dict": model.state_dict(),
+                    "mean": metadata["mean"],
+                    "std": metadata["std"],
+                    "val_metrics": metrics,
+                },
+                out_path / "best_model.pt"
+            )
+
+        print(
+            f"Epoch {epoch:02d}/{epochs} | "
+            f"train_loss: {train_loss:.4f} | val_loss: {val_loss:.4f} | "
+            f"Macro F1: {metrics['macro_f1']:.4f} | mIoU: {metrics['mean_iou']:.4f}{marker}"
+        )
+
+    with open(out_path / "history.json", "w") as f:
+        json.dump(history, f, indent=2)
+
+    best_ckpt = torch.load(out_path / "best_model.pt", weights_only=False)
+    print(f"\nBest Macro F1: {best_f1:.4f} (epoch {best_ckpt['epoch']})")
+    print("Per-class IoU at best epoch:")
+    for name, val in best_ckpt["val_metrics"]["per_class_iou"].items():
+        print(f"  {name:<18}: {val:.4f}")
 
 
 if __name__ == "__main__":
