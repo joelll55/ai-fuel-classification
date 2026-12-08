@@ -7,6 +7,8 @@ import torch.nn as nn
 
 import numpy as np
 import argparse
+from pathlib import Path
+import shutil
 
 
 def set_seed(seed: int) -> None:
@@ -62,6 +64,21 @@ def main() -> None:
 
     class_weights = compute_class_weights(metadata["train_mask"], num_classes).to(device)
     criterion = nn.CrossEntropyLoss(weight=class_weights)
+
+    epochs = train_config.get("epochs", 40)
+    lr = train_config.get("learning_rate", 0.001)
+
+    optimiser = torch.optim.AdamW(model.parameters(), lr)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimiser, T_max=epochs)
+
+    out_path = Path("outputs") / args.run
+    out_path.mkdir(parents=True, exits_ok=True)
+    shutil.copy2(args.config, out_path / config.yaml)
+
+    print(f"Device: {device} | Run: {args.run} | In channels: {metadata['in_channels']}")
+    print(f"Class weights: {[round(w, 2) for w in class_weights.tolist()]}\n")
+
+    history = []
 
 
 if __name__ == "__main__":
