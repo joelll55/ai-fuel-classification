@@ -1,13 +1,16 @@
+# python -m src.evaluate --runs s2_only multimodal
+
 import argparse
 from pathlib import Path
-
-import matplotlib.colors as mcolors
-import matplotlib.patches as mpatches
-import matplotlib.pyplot as plt
 import numpy as np
 import rasterio
 import torch
 from sklearn.metrics import confusion_matrix
+import json
+
+import matplotlib.colors as mcolors
+import matplotlib.patches as mpatches
+import matplotlib.pyplot as plt
 
 from src.data.dataset import (
     compute_channel_stats,
@@ -27,6 +30,66 @@ CLASS_COLORS = [
     "#708090",  # 4: Other (slate grey)
 ]
 
+# Plotting training loss graphs
+
+def load_history(history_path: Path) -> dict[str, list[float]]:
+    """Load history.json whether stored as a list of epoch dicts or a dict of lists."""
+    with open(history_path, "r", encoding="utf-8") as f:
+        raw = json.load(f)
+
+    if isinstance(raw, list):
+        keys = raw[0].keys()
+        return {k: [row[k] for row in raw] for k in keys}
+    return raw
+
+
+def plot_runs(config: dict, run_names: list[str], out_path: Path) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(13, 5), dpi=200)
+    ax_loss, ax_f1 = axes
+
+    colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
+
+    for idx, run in enumerate(run_names):
+        ckpt_dir = Path(config["runs"][run]["checkpoint_dir"])
+        history_path = ckpt_dir / "history.json"
+        if not history_path.exists():
+            raise FileNotFoundError(f"Missing {history_path}")
+
+        hist = load_history(history_path)
+        epochs = hist.get("epoch", list(range(1, len(hist["train_loss"]) + 1)))
+        color = colors[idx % len(colors)]
+
+        # Left panel: Train (dashed) vs Val (solid) loss
+        ax_loss.plot(epochs, hist["train_loss"], linestyle="--", alpha=0.65, color=color, label=f"{run} (train)")
+        ax_loss.plot(epochs, hist["val_loss"], linestyle="-", linewidth=2, color=color, label=f"{run} (val)")
+
+        # Right panel: Validation Macro F1 + best epoch marker
+        if "macro_f1" in hist:
+            f1 = hist["macro_f1"]
+            best_i = max(range(len(f1)), key=lambda i: f1[i])
+            ax_f1.plot(epochs, f1, linewidth=2, color=color, label=f"{run} (best: {f1[best_i]:.4f} @ ep {epochs[best_i]})")
+            ax_f1.scatter([epochs[best_i]], [f1[best_i]], color=color, zorder=5)
+
+    ax_loss.set_title("Training & Validation Loss")
+    ax_loss.set_xlabel("Epoch")
+    ax_loss.set_ylabel("Cross-Entropy Loss")
+    ax_loss.grid(True, alpha=0.3)
+    ax_loss.legend()
+
+    ax_f1.set_title("Validation Macro F1")
+    ax_f1.set_xlabel("Epoch")
+    ax_f1.set_ylabel("Macro F1")
+    ax_f1.grid(True, alpha=0.3)
+    ax_f1.legend()
+
+    fig.tight_layout()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path / "training_curves.png", bbox_inches="tight")
+    print(f"Saved plot to {out_path}")
+    plt.show()
+
+
+# Generating confusion matrix and error maps
 
 @torch.no_grad()
 def predict_full_strip(
@@ -146,42 +209,28 @@ def plot_error_map(
     print(f"Saved error map: {out_path}")
     plt.close(fig)
 
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate confusion matrix and error map for a trained run.")
-    parser.add_argument("--config", type=str, default="configs/pilot.yaml")
-    parser.add_argument("--run", type=str, default="multimodal")
-    parser.add_argument("--out-dir", type=str, default="outputs/eval")
-    args = parser.parse_args()
-
-    cfg = load_config(args.config)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    class_names = cfg["labels"]["class_names"]
-
-    # 1. Load active modalities & apply the exact same train/val split + normalisation
-    modalities_cfg = cfg["runs"][args.run]["modalities"]
-    active_modalities = [m for m, enabled in modalities_cfg.items() if enabled]
-    image = load_and_stack_rasters(cfg, active_modalities)
-
-    with rasterio.open(cfg["paths"]["labels_out"]) as src:
-        label = src.read(1).astype(np.int64)
+def evaluate_run(config: dict, run_name: str, label: np.ndarray, device: torch.device, out_dir: Path) -> None:
+    modalities_config = config["runs"][run_name]["modalities"]
+    active_modalities = [m for m, enabled in modalities_config.items() if enabled]
+    image = load_and_stack_rasters(config, active_modalities)
+    class_names = config["labels"]["class_names"]
 
     (train_img, _), (val_img, val_mask) = split_train_val(
         image,
         label,
-        val_fraction=cfg["data"]["val_split_fraction"],
-        val_location=cfg["data"]["val_split_location"],
+        val_fraction=config["data"]["val_split_fraction"],
+        val_location=config["data"]["val_split_location"],
     )
     means, stds = compute_channel_stats(train_img)
     val_img = normalise_image(val_img, means, stds)
 
     # 2. Load best checkpoint
-    ckpt_path = Path(cfg["runs"][args.run]["checkpoint_dir"]) / "best_model.pt"
+    ckpt_path = Path(config["runs"][run_name]["checkpoint_dir"]) / "best_model.pt"
     model = UNet(
         in_channels=image.shape[0],
         num_classes=len(class_names),
-        base_filters=cfg["model"].get("base_filters", 32),
-        dropout=cfg["model"].get("dropout", 0.1),
+        base_filters=config["model"].get("base_filters", 32),
+        dropout=config["model"].get("dropout", 0.1),
     ).to(device)
 
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
@@ -189,13 +238,35 @@ def main() -> None:
     model.load_state_dict(state_dict)
 
     # 3. Predict full validation strip
-    patch_size = cfg["data"].get("patch_size", 64)
+    patch_size = config["data"].get("patch_size", 64)
     val_pred = predict_full_strip(model, val_img, patch_size=patch_size, device=device)
 
     # 4. Save plots
-    out_dir = Path(args.out_dir) / args.run
-    plot_confusion_matrix(val_mask, val_pred, class_names, args.run, out_dir / "confusion_matrix.png")
-    plot_error_map(val_mask, val_pred, class_names, args.run, out_dir / "error_map.png")
+    out_dir = Path(out_dir) / run_name
+    plot_confusion_matrix(val_mask, val_pred, class_names, run_name, out_dir / "confusion_matrix.png")
+    plot_error_map(val_mask, val_pred, class_names, run_name, out_dir / "error_map.png")
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate confusion matrix and error map for a trained run.")
+    parser.add_argument("--config", type=str, default="configs/pilot.yaml")
+    parser.add_argument("--runs", nargs="+", default=["s2_only", "multimodal"])
+    parser.add_argument("--out-dir", type=str, default="outputs/eval")
+    args = parser.parse_args()
+
+    config = load_config(args.config)
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    out_dir = Path(args.out_dir)
+
+    # first plot training curves from history
+    plot_runs(config, args.runs, out_dir)
+
+    with rasterio.open(config["paths"]["labels_out"]) as src:
+        label = src.read(1).astype(np.int64)
+
+    for run_name in args.runs:
+        print(f"\n--- Evaluating: {run_name} ---")
+        evaluate_run(config, run_name, label, device, out_dir)
 
 
 if __name__ == "__main__":
