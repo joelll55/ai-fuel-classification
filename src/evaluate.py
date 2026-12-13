@@ -21,6 +21,17 @@ from src.data.dataset import (
 from src.models.unet import UNet  # adjust if your UNet class lives elsewhere
 from src.utils import load_config
 
+# set plot params to ensure font size is sufficient for report
+plt.rcParams.update({
+    "font.family": "sans-serif",
+    "font.sans-serif": ["Arial", "DejaVu Sans"],
+    "font.size": 10.5,
+    "axes.titlesize": 11,
+    "axes.labelsize": 10.5,
+    "xtick.labelsize": 10.5,
+    "ytick.labelsize": 10.5,
+    "legend.fontsize": 10,
+})
 
 CLASS_COLORS = [
     "#228B22",  # 0: Broadleaf (forest green)
@@ -44,7 +55,7 @@ def load_history(history_path: Path) -> dict[str, list[float]]:
 
 
 def plot_runs(config: dict, run_names: list[str], out_path: Path) -> None:
-    fig, axes = plt.subplots(1, 2, figsize=(13, 5), dpi=200)
+    fig, axes = plt.subplots(1, 2, figsize=(6.3, 3.2), dpi=300)
     ax_loss, ax_f1 = axes
 
     colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
@@ -67,12 +78,12 @@ def plot_runs(config: dict, run_names: list[str], out_path: Path) -> None:
         if "macro_f1" in hist:
             f1 = hist["macro_f1"]
             best_i = max(range(len(f1)), key=lambda i: f1[i])
-            ax_f1.plot(epochs, f1, linewidth=2, color=color, label=f"{run} (best: {f1[best_i]:.4f} @ ep {epochs[best_i]})")
+            ax_f1.plot(epochs, f1, linewidth=2, color=color, label=f"{run} ({f1[best_i]:.3f}, ep {epochs[best_i]})")
             ax_f1.scatter([epochs[best_i]], [f1[best_i]], color=color, zorder=5)
 
     ax_loss.set_title("Training & Validation Loss")
     ax_loss.set_xlabel("Epoch")
-    ax_loss.set_ylabel("Cross-Entropy Loss")
+    ax_loss.set_ylabel("Loss")
     ax_loss.grid(True, alpha=0.3)
     ax_loss.legend()
 
@@ -83,7 +94,7 @@ def plot_runs(config: dict, run_names: list[str], out_path: Path) -> None:
     ax_f1.legend()
 
     fig.tight_layout()
-    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path / "training_curves.png", bbox_inches="tight")
     print(f"Saved plot to {out_path}")
     plt.show()
@@ -142,7 +153,7 @@ def plot_confusion_matrix(
     cm = confusion_matrix(y_true.ravel(), y_pred.ravel(), labels=list(range(len(class_names))))
     cm_norm = cm.astype(np.float64) / np.maximum(cm.sum(axis=1, keepdims=True), 1)
 
-    fig, ax = plt.subplots(figsize=(7, 6), dpi=200)
+    fig, ax = plt.subplots(figsize=(5.5, 4.8), dpi=300)
     im = ax.imshow(cm_norm, cmap="Blues", vmin=0.0, vmax=1.0)
     fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04, label="Row-Normalised Recall")
 
@@ -159,7 +170,7 @@ def plot_confusion_matrix(
             pct = cm_norm[i, j] * 100
             count = cm[i, j]
             text_color = "white" if cm_norm[i, j] > 0.5 else "black"
-            ax.text(j, i, f"{pct:.1f}%\n({count:,})", ha="center", va="center", color=text_color, fontsize=8)
+            ax.text(j, i, f"{pct:.1f}%\n({count:,})", ha="center", va="center", color=text_color, fontsize=10)
 
     fig.tight_layout()
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -182,7 +193,7 @@ def plot_error_map(
     err_cmap = mcolors.ListedColormap(["#E8E8E8", "#D62728"])  # grey = correct, red = error
     err_pct = errors.mean() * 100
 
-    fig, axes = plt.subplots(3, 1, figsize=(14, 10), dpi=200, sharex=True, sharey=True)
+    fig, axes = plt.subplots(3, 1, figsize=(6.3, 5.6), dpi=300, sharex=True, sharey=True)
 
     axes[0].imshow(y_true, cmap=cmap, norm=norm, interpolation="nearest")
     axes[0].set_title(f"Ground Truth (UKCEH) — {run_name}")
@@ -201,9 +212,9 @@ def plot_error_map(
         mpatches.Patch(color=CLASS_COLORS[i], label=name)
         for i, name in enumerate(class_names)
     ]
-    fig.legend(handles=legend_handles, loc="lower center", ncol=len(class_names), frameon=False, bbox_to_anchor=(0.5, 0.01))
+    fig.legend(handles=legend_handles, loc="lower center", ncol=3, frameon=False, bbox_to_anchor=(0.5, 0.01))
 
-    fig.tight_layout(rect=[0, 0.04, 1, 1])
+    fig.tight_layout(rect=[0, 0.08, 1, 1])
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, bbox_inches="tight")
     print(f"Saved error map: {out_path}")
@@ -224,7 +235,7 @@ def evaluate_run(config: dict, run_name: str, label: np.ndarray, device: torch.d
     means, stds = compute_channel_stats(train_img)
     val_img = normalise_image(val_img, means, stds)
 
-    # 2. Load best checkpoint
+    # load best model checkpoint
     ckpt_path = Path(config["runs"][run_name]["checkpoint_dir"]) / "best_model.pt"
     model = UNet(
         in_channels=image.shape[0],
@@ -237,11 +248,26 @@ def evaluate_run(config: dict, run_name: str, label: np.ndarray, device: torch.d
     state_dict = ckpt["model_state_dict"] if isinstance(ckpt, dict) and "model_state_dict" in ckpt else ckpt
     model.load_state_dict(state_dict)
 
-    # 3. Predict full validation strip
+    # predict full validation strip
     patch_size = config["data"].get("patch_size", 64)
     val_pred = predict_full_strip(model, val_img, patch_size=patch_size, device=device)
 
-    # 4. Save plots
+    # compute metrics
+    cm = confusion_matrix(val_mask.ravel(), val_pred.ravel(), labels=list(range(len(class_names))))
+    tp = np.diag(cm).astype(float)
+    fp = cm.sum(axis=0) - tp
+    fn = cm.sum(axis=1) - tp
+    iou = tp / np.maximum(tp + fp + fn, 1e-8)
+    prec = tp / np.maximum(tp + fp, 1e-8)
+    rec = tp / np.maximum(tp + fn, 1e-8)
+    f1 = 2 * tp / np.maximum(2 * tp + fp + fn, 1e-8)
+    acc = tp.sum() / np.maximum(cm.sum(), 1e-8)
+
+    print(f"Acc: {acc:.4f} | mIoU: {iou.mean():.4f} | Macro F1: {f1.mean():.4f} | Macro P: {prec.mean():.4f} | Macro R: {rec.mean():.4f}")
+    for i, name in enumerate(class_names):
+        print(f"  {name:<18} IoU={iou[i]:.4f}  F1={f1[i]:.4f}  P={prec[i]:.4f}  R={rec[i]:.4f}")
+
+    # save plots to disk
     out_dir = Path(out_dir) / run_name
     plot_confusion_matrix(val_mask, val_pred, class_names, run_name, out_dir / "confusion_matrix.png")
     plot_error_map(val_mask, val_pred, class_names, run_name, out_dir / "error_map.png")
