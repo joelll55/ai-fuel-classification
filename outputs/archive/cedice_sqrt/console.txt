@@ -1,0 +1,46 @@
+--- Evaluating: s2_only ---
+Acc: 0.9018 | mIoU: 0.7315 | Macro F1: 0.8401 | Macro P: 0.8423 | Macro R: 0.8416
+  Broadleaf          IoU=0.6062  F1=0.7548  P=0.7158  R=0.7984
+  Conifer            IoU=0.7625  F1=0.8653  P=0.9342  R=0.8058
+  Heather            IoU=0.6163  F1=0.7626  P=0.7239  R=0.8057
+  Grassland_Arable   IoU=0.9125  F1=0.9543  P=0.9638  R=0.9449
+  Other              IoU=0.7599  F1=0.8636  P=0.8740  R=0.8533
+
+console output after training s2_only:
+Active modalities: ['sentinel2']
+Device: cuda | Run: s2_only | In channels: 10
+Class weights: [1.35, 2.01, 2.52, 0.56, 1.06]
+
+...
+
+Best Macro F1: 0.8336 (epoch 69)
+Per-class IoU at best epoch:
+  Broadleaf         : 0.6164
+  Conifer           : 0.7361
+  Heather           : 0.5768
+  Grassland_Arable  : 0.9157
+  Other             : 0.7693
+
+
+--- Evaluating: multimodal ---
+Acc: 0.9039 | mIoU: 0.7334 | Macro F1: 0.8418 | Macro P: 0.8304 | Macro R: 0.8572
+  Broadleaf          IoU=0.6187  F1=0.7644  P=0.7095  R=0.8285
+  Conifer            IoU=0.7581  F1=0.8624  P=0.9072  R=0.8218
+  Heather            IoU=0.6277  F1=0.7712  P=0.7435  R=0.8011
+  Grassland_Arable   IoU=0.9173  F1=0.9569  P=0.9757  R=0.9388
+  Other              IoU=0.7452  F1=0.8540  P=0.8159  R=0.8958
+
+console output after training multimodal:
+Active modalities: ['sentinel2', 'sentinel1', 'lidar']
+Device: cuda | Run: multimodal | In channels: 16
+Class weights: [1.35, 2.01, 2.52, 0.56, 1.06]
+
+...
+
+Best Macro F1: 0.8389 (epoch 70)
+Per-class IoU at best epoch:
+  Broadleaf         : 0.6321
+  Conifer           : 0.7280
+  Heather           : 0.5901
+  Grassland_Arable  : 0.9181
+  Other             : 0.7821
